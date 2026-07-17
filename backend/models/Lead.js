@@ -1,128 +1,46 @@
 // models/Lead.js
 /**
- * Lead Mongoose Model
- * @module models/Lead
+ * Lead model definition for Startup CRM Lite.
+ * Enhanced with indexes to support advanced querying, pagination, and search.
  */
+
 import mongoose from 'mongoose';
-export const LEAD_STATUSES = [
-  'New',
-  'Contacted',
-  'Meeting Scheduled',
-  'Proposal Sent',
-  'Won',
-  'Lost',
-];
-const { Schema, Types } = mongoose;
+
+const { Schema } = mongoose;
 
 /**
- * @typedef {Object} Lead
- * @property {string} name - Lead's full name. Required, trimmed, between 2 and 100 characters.
- * @property {string} company - Company name of the lead. Required, trimmed.
- * @property {string} email - Lead's email address. Required, trimmed, valid email format.
- * @property {string} [phone] - Optional phone number, trimmed.
- * @property {string} status - Current status of the lead. Enum matching frontend values.
- * @property {string} source - Source from which lead originated. Enum matching frontend values.
- * @property {string} [notes] - Optional notes about the lead, max 1000 characters.
- * @property {ObjectId} owner - Reference to the User who created the lead. Required.
- * @property {Date} createdAt - Timestamp of creation (auto-generated).
- * @property {Date} updatedAt - Timestamp of last update (auto-generated).
+ * Lead schema.
  */
-
-/**
- * Lead schema definition.
- */
-const LeadSchema = new Schema(
+const leadSchema = new Schema(
   {
-    /**
-     * Lead's full name.
-     */
-    name: {
-      type: String,
-      required: [true, 'Name is required'],
-      trim: true,
-      minlength: [2, 'Name must be at least 2 characters'],
-      maxlength: [100, 'Name must be at most 100 characters'],
-    },
-    /**
-     * Company name of the lead.
-     */
-    company: {
-      type: String,
-      required: [true, 'Company is required'],
-      trim: true,
-    },
-    /**
-     * Lead's email address.
-     */
-    email: {
-      type: String,
-      required: [true, 'Email is required'],
-      trim: true,
-      match: [
-        /^[\w-\.]+@([\w-]+\.)+[\w-]{2,4}$/,
-        'Email must be a valid email address',
-      ],
-      index: true,
-    },
-    /**
-     * Optional phone number.
-     */
-    phone: {
-      type: String,
-      trim: true,
-    },
-    /**
-     * Current status of the lead.
-     */
-    status: {
-      type: String,
-      enum: {
-        values: ['New', 'Contacted', 'Meeting Scheduled', 'Proposal Sent', 'Won', 'Lost', 'LEAD_STATUSES'],
-        message: "Status must be one of: New, Contacted, Meeting Scheduled, Proposal Sent, Won, Lost",
-      },
-      default: 'New',
-    },
-    /**
-     * Source from which the lead originated.
-     */
-    source: {
-      type: String,
-      enum: {
-        values: ['Website', 'Referral', 'LinkedIn', 'Cold Call', 'Email Campaign', 'Other'],
-        message: "Source must be one of: Website, Referral, LinkedIn, Cold Call, Email Campaign, Other",
-      },
-      default: 'Website',
-    },
-    /**
-     * Optional notes about the lead.
-     */
-    notes: {
-      type: String,
-      maxlength: [1000, 'Notes cannot exceed 1000 characters'],
-    },
-    /**
-     * Reference to the User who created this lead.
-     */
-    owner: {
-      type: Types.ObjectId,
-      ref: 'User',
-      required: [true, 'Owner reference is required'],
-    },
+    name: { type: String, required: [true, 'Name is required'], trim: true, minlength: [2, 'Name must be at least 2 characters'], maxlength: [100, 'Name must be at most 100 characters'] },
+    company: { type: String, required: [true, 'Company is required'], trim: true },
+    email: { type: String, required: [true, 'Email is required'], trim: true, match: [/^\S+@\S+\.\S+$/, 'Email must be a valid email address'] },
+    phone: { type: String, trim: true },
+    status: { type: String, enum: ['New', 'Contacted', 'Meeting Scheduled', 'Proposal Sent', 'Won', 'Lost'], default: 'New' },
+    source: { type: String, enum: ['Website', 'Referral', 'LinkedIn', 'Cold Call', 'Email Campaign', 'Other'], default: 'Website' },
+    notes: { type: String, maxlength: [1000, 'Notes cannot exceed 1000 characters'] },
+    owner: { type: Schema.Types.ObjectId, ref: 'User', required: [true, 'Owner is required'] },
   },
   { timestamps: true }
 );
 
-// Virtual: age (days since creation)
-LeadSchema.virtual('age').get(function () {
+/** Virtual field – age in days since creation */
+leadSchema.virtual('age').get(function () {
   const now = new Date();
-  const diff = now - this.createdAt; // milliseconds
-  return Math.floor(diff / (1000 * 60 * 60 * 24)); // days
+  const diffMs = now - this.createdAt;
+  return Math.floor(diffMs / (1000 * 60 * 60 * 24));
 });
 
-// Compound index for fast filtered queries
-LeadSchema.index({ owner: 1, status: 1 });
+/** Indexes for fast queries */
+// Owner + status – used for most filtered list queries
+leadSchema.index({ owner: 1, status: 1 });
+// Owner + source – used when filtering by source
+leadSchema.index({ owner: 1, source: 1 });
+// Owner + createdAt – supports date range filtering and month‑based stats
+leadSchema.index({ owner: 1, createdAt: 1 });
+// Text index for autocomplete / search on name, email, company (scoped to owner via query)
+leadSchema.index({ name: 'text', email: 'text', company: 'text' }, { default_language: 'none' });
 
-// Export schema and model separately
-export const LeadSchemaExport = LeadSchema;
-const Lead = mongoose.model('Lead', LeadSchema);
-export default Lead;
+const Lead = mongoose.model('Lead', leadSchema);
+export { Lead, leadSchema };

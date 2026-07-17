@@ -1,32 +1,36 @@
 // models/User.js
 /**
- * User Mongoose Model
+ * User model definition for Startup CRM Lite.
+ *
  * @module models/User
  */
+
 import mongoose from 'mongoose';
 import bcrypt from 'bcryptjs';
 
 const { Schema } = mongoose;
 
 /**
+ * User schema.
+ *
  * @typedef {Object} User
- * @property {string} name - User's full name. Required, trimmed, between 2 and 50 characters.
- * @property {string} email - User's email address. Required, unique, stored in lowercase, trimmed. Must be a valid email format.
- * @property {string} password - Hashed password string. Required, minimum length 6 characters.
- * @property {string} role - Role of the user, either 'admin' or 'user'. Defaults to 'user'.
- * @property {boolean} isActive - Flag indicating if the user account is active. Defaults to true.
- * @property {Date} createdAt - Timestamp of creation (auto-generated).
- * @property {Date} updatedAt - Timestamp of last update (auto-generated).
+ * @property {string} name – Full name of the user. Required, trimmed,
+ *   between 2 and 50 characters.
+ * @property {string} email – Email address. Required, unique, stored lowercase,
+ *   trimmed, validated against a standard email regex.
+ * @property {string} password – Hashed password. Required, minimum length 6
+ *   characters before hashing (will be hashed automatically).
+ * @property {string} role – Role of the user, enum `['admin', 'user']`.
+ *   Defaults to `'user'`.
+ * @property {boolean} isActive – Flag indicating whether the account is
+ *   active. Defaults to `true`.
+ * @property {Date} createdAt – Timestamp when the user document was created.
+ * @property {Date} updatedAt – Timestamp when the user document was last
+ *   updated.
  */
-
-/**
- * User schema definition.
- */
-const UserSchema = new Schema(
+const userSchema = new Schema(
   {
-    /**
-     * User's full name.
-     */
+    /** Full name of the user. */
     name: {
       type: String,
       required: [true, 'Name is required'],
@@ -34,77 +38,75 @@ const UserSchema = new Schema(
       minlength: [2, 'Name must be at least 2 characters'],
       maxlength: [50, 'Name must be at most 50 characters'],
     },
-    /**
-     * User's email address.
-     */
+
+    /** Email address (unique). */
     email: {
       type: String,
       required: [true, 'Email is required'],
       unique: true,
       lowercase: true,
       trim: true,
-      match: [
-        // Simple email regex
-        /^[\w-\.]+@([\w-]+\.)+[\w-]{2,4}$/,
-        'Email must be a valid email address',
-      ],
+      match: [/^\S+@\S+\.\S+$/, 'Email must be a valid email address'],
     },
-    /**
-     * Hashed password.
-     */
+
+    /** Hashed password. */
     password: {
       type: String,
       required: [true, 'Password is required'],
       minlength: [6, 'Password must be at least 6 characters'],
     },
-    /**
-     * Role of the user.
-     */
+
+    /** Role of the user – admin or regular user. */
     role: {
       type: String,
-      enum: {
-        values: ['admin', 'user'],
-        message: "Role must be either 'admin' or 'user'",
-      },
+      enum: ['admin', 'user'],
       default: 'user',
     },
-    /**
-     * Indicates if the account is active.
-     */
+
+    /** Account active flag. */
     isActive: {
       type: Boolean,
       default: true,
     },
   },
-  { timestamps: true }
+  { timestamps: true } // automatically adds createdAt & updatedAt
 );
 
-// Pre‑save middleware to hash password when modified
-UserSchema.pre('save', async function (next) {
-  if (this.isModified('password')) {
-    const salt = await bcrypt.genSalt(10);
+/* ------------------------------------------------------------------
+   Pre‑save middleware – hash password if it has been modified.
+------------------------------------------------------------------- */
+userSchema.pre('save', async function (next) {
+  // `this` is the document being saved
+  if (!this.isModified('password')) return next();
+
+  try {
+    const salt = await bcrypt.genSalt(10); // 10 salt rounds
     this.password = await bcrypt.hash(this.password, salt);
+    next();
+  } catch (err) {
+    next(err);
   }
-  next();
 });
 
-/**
- * Compare a candidate password with the stored hashed password.
- * @param {string} candidatePassword - Plain text password to compare.
- * @returns {Promise<boolean>} - True if passwords match.
- */
-UserSchema.methods.comparePassword = async function (candidatePassword) {
+/* ------------------------------------------------------------------
+   Instance method – compare supplied password with stored hash.
+------------------------------------------------------------------- */
+userSchema.methods.comparePassword = async function (candidatePassword) {
   return bcrypt.compare(candidatePassword, this.password);
 };
 
-// Remove password from JSON output
-UserSchema.methods.toJSON = function () {
-  const obj = this.toObject();
-  delete obj.password;
-  return obj;
-};
+/* ------------------------------------------------------------------
+   Remove password from JSON output (e.g., when sending user data to client).
+------------------------------------------------------------------- */
+userSchema.set('toJSON', {
+  transform: (doc, ret) => {
+    delete ret.password;
+    return ret;
+  },
+});
 
-// Export schema and model separately
-export const UserSchemaExport = UserSchema;
-const User = mongoose.model('User', UserSchema);
-export default User;
+/* ------------------------------------------------------------------
+   Export both the compiled model and the raw schema.
+------------------------------------------------------------------- */
+const User = mongoose.model('User', userSchema);
+export { User, userSchema };

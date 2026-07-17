@@ -1,59 +1,65 @@
 // middleware/errorHandler.js
 /**
  * Global Express error handling middleware.
- * Handles Mongoose validation, casting, duplicate key, JWT, and generic errors.
- * In development mode (`process.env.NODE_ENV === 'development'`) the stack trace
- * is included in the JSON response for easier debugging.
+ * Returns JSON with a consistent shape and appropriate HTTP status.
+ * In development, the stack trace is included for debugging.
  */
 
 import { errorResponse } from '../utils/apiResponse.js';
 
-const errorHandler = (err, req, res, next) => {
-  // Default values
+/**
+ * Express error handler.
+ *
+ * @param {Error} err – The error object.
+ * @param {import('express').Request} req – Express request.
+ * @param {import('express').Response} res – Express response.
+ * @param {Function} next – Next middleware (unused, required for signature).
+ */
+export const errorHandler = (err, req, res, next) => {
+  // Default values – will be overridden by specific cases
   let statusCode = 500;
   let message = 'Server error';
-  let errors = null;
+  let extra = null;
 
-  // Mongoose ValidationError – send field‑by‑field messages
+  // ---------- Mongoose ValidationError ----------
   if (err.name === 'ValidationError') {
     statusCode = 400;
     message = 'Validation failed';
-    errors = Object.values(err.errors).map((e) => ({
+    // Collect field‑by‑field messages
+    extra = Object.values(err.errors).map((e) => ({
       field: e.path,
       message: e.message,
     }));
   }
-  // Mongoose CastError – typically an invalid ObjectId
+
+  // ---------- Mongoose CastError (invalid ObjectId) ----------
   else if (err.name === 'CastError') {
     statusCode = 404;
     message = 'Resource not found';
   }
-  // MongoDB duplicate key error (e.g., email uniqueness)
+
+  // ---------- Duplicate key (e.g., email) ----------
   else if (err.code && err.code === 11000) {
     statusCode = 409;
-    // Identify which field caused the duplicate
-    const dupField = Object.keys(err.keyValue)[0];
-    message = `${dupField.charAt(0).toUpperCase() + dupField.slice(1)} already exists`;
+    const field = Object.keys(err.keyValue)[0];
+    message = `${field.charAt(0).toUpperCase() + field.slice(1)} already exists`;
   }
-  // JWT errors – from jsonwebtoken library
+
+  // ---------- JWT errors ----------
   else if (err.name === 'JsonWebTokenError' || err.name === 'TokenExpiredError') {
     statusCode = 401;
-    message = 'Invalid or expired token';
-  }
-  // Any other error – keep defaults (500)
-
-  // Include stack trace only in development
-  const responsePayload = {
-    success: false,
-    message,
-  };
-
-  if (errors) responsePayload.errors = errors;
-  if (process.env.NODE_ENV === 'development' && err.stack) {
-    responsePayload.stack = err.stack;
+    message = 'Invalid or expired authentication token';
   }
 
-  return res.status(statusCode).json(responsePayload);
+  // ---------- Development vs Production ----------
+  if (process.env.NODE_ENV !== 'production') {
+    // expose stack and any extra details for debugging
+    return errorResponse(res, message, statusCode, {
+      stack: err.stack,
+      errors: extra,
+    });
+  }
+
+  // Production – never leak stack trace or internal details
+  return errorResponse(res, message, statusCode, extra);
 };
-
-export default errorHandler;
